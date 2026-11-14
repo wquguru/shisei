@@ -1,9 +1,11 @@
-"""Share cards (1200×630 PNG) and app icons for the static site, rendered with headless Chrome.
+"""Share cards (1200×630 JPEG) and app icons (PNG) for the static site, rendered with headless Chrome.
 
 Chrome is the only compositor this repo can count on (no PIL, no ImageMagick), and a card is just HTML: line art
-multiplied onto its category colour, the same look as the gallery. Renders are cached in build/og-cache/ under a
-hash of the card's HTML and the image files it uses, so a rebuild only renders what changed. Pose cards carry line art
-only; library cards (item and library page) carry that library's own images, the same files its page shows.
+multiplied onto its category colour, the same look as the gallery. One card per page kind and language (home, poses,
+each library), not per pose or item: pages name their pose or item in og:title and og:description, and per-item cards
+had grown to 3,260 files and 646 MB. Chrome screenshots PNG; cards are re-encoded as JPEG q82 with macOS sips (WebP
+is not shown by every link preview), about half the size. Renders are cached in build/og-cache/ under a hash of the
+card's HTML and the image files it uses, so a rebuild only renders what changed.
 """
 import concurrent.futures, hashlib, html, os, pathlib, shutil, subprocess, tempfile
 
@@ -59,22 +61,6 @@ html,body{{margin:0;width:{w}px;height:{h}px;overflow:hidden;background:#F5F2ED;
 </style><body>{body}</body>"""
 
 
-def pose_card(loc, p, T, tint, cat, views):
-    """views: the pose's line files in VIEWS order (None for a gap). Big tile is the front, two small ones diag/side."""
-    have = [f for f in views if f]
-    big = views[0] or have[0]
-    small = [f for f in (views[1], views[2], views[3], views[4]) if f and f != big][:2]
-    tiles = (f'<div class="t" style="background:{tint};grid-row:1/3"><img src="{_img(big)}"></div>' +
-             "".join(f'<div class="t" style="background:{tint}"><img src="{_img(f)}"></div>' for f in small))
-    chips = f'<span class="chip y">{html.escape(T["anglesN"].format(n=len(have)))}</span>' + "".join(
-        f'<span class="chip">{html.escape(v)}</span>' for v, f in zip(T["views"], views) if f)
-    body = (f'<div class="l"><div class="brand">{LOGO.format(s=52)}Shisei</div>'
-            f'<div class="meta">{p["id"]} · {html.escape(cat)}</div>'
-            f'<h1 class="name">{html.escape(p["name"])}</h1><div class="chips">{chips}</div></div>'
-            f'<div class="r" style="grid-template-columns:388px 182px;grid-template-rows:1fr 1fr">{tiles}</div>')
-    return _page(loc, body)
-
-
 def home_card(loc, T, picks):
     """picks: six (tint, file) pairs for the 3×2 tile grid."""
     tiles = "".join(f'<div class="t" style="background:{t}"><img src="{_img(f)}"></div>' for t, f in picks)
@@ -92,25 +78,19 @@ def _tile(kind, f, d, extra=""):
     return f'<div class="t {cls}"' + (f' style="{style}"' if style else "") + f'><img src="{_img(f, d)}"></div>'
 
 
-def item_card(loc, item, lib_name, meta, chips, kind, d):
-    """A library item's card, laid out like pose_card: item = {id, name, files} with files the item's views in the
-    library's order (None for a gap); chips = the names of the views it has."""
-    have = [f for f in item["files"] if f]
-    big = item["main"] if item.get("main") else have[0]
-    small = [f for f in have if f != big][:2]
-    tiles = _tile(kind, big, d, "grid-row:1/3") + "".join(_tile(kind, f, d) for f in small)
-    chip_html = f'<span class="chip y">{html.escape(chips[0])}</span>' + "".join(
-        f'<span class="chip">{html.escape(c)}</span>' for c in chips[1:])
-    body = (f'<div class="l"><div class="brand">{LOGO.format(s=52)}Shisei<span class="tag">{html.escape(lib_name)}</span></div>'
-            f'<div class="meta">{html.escape(meta)}</div>'
-            f'<h1 class="name">{html.escape(item["name"])}</h1><div class="chips">{chip_html}</div></div>'
-            f'<div class="r" style="grid-template-columns:388px 182px;grid-template-rows:1fr 1fr">{tiles}</div>')
-    return _page(loc, body)
-
-
 def lib_card(loc, name, line, sub, files, kind, d):
     """A library page's card: the library's name big, its count and blurb, five of its images (one tall, four small)."""
     tiles = _tile(kind, files[0], d, "grid-row:1/3") + "".join(_tile(kind, f, d) for f in files[1:5])
+    body = (f'<div class="l"><div class="brand">{LOGO.format(s=52)}Shisei</div><div class="big" style="font-size:80px;font-family:inherit">{html.escape(name)}</div>'
+            f'<div class="line">{html.escape(line)}</div><div class="sub" style="word-break:keep-all">{html.escape(sub)}</div></div>'
+            f'<div class="r" style="grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr">{tiles}</div>')
+    return _page(loc, body)
+
+
+def poses_card(loc, name, line, sub, picks):
+    """The pose pages' card, laid out like lib_card: picks = five (tint, file) line art tiles, one tall, four small."""
+    tile = lambda t, f, extra="": f'<div class="t" style="background:{t};{extra}"><img src="{_img(f)}"></div>'
+    tiles = tile(*picks[0], "grid-row:1/3") + "".join(tile(*x) for x in picks[1:5])
     body = (f'<div class="l"><div class="brand">{LOGO.format(s=52)}Shisei</div><div class="big" style="font-size:80px;font-family:inherit">{html.escape(name)}</div>'
             f'<div class="line">{html.escape(line)}</div><div class="sub" style="word-break:keep-all">{html.escape(sub)}</div></div>'
             f'<div class="r" style="grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr">{tiles}</div>')
@@ -154,6 +134,12 @@ def _shoot(chrome, doc, out, w, h):
         if not cached.exists():
             raise RuntimeError(f"chrome wrote no screenshot for {out.name}")
     out.parent.mkdir(parents=True, exist_ok=True)
+    if out.suffix == ".jpg":
+        jpg = cached.with_suffix(".jpg")
+        if not jpg.exists():
+            subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "82", str(cached), "--out", str(jpg)],
+                           stdout=subprocess.DEVNULL, check=True)
+        cached = jpg
     shutil.copyfile(cached, out)
 
 

@@ -77,19 +77,25 @@ class Site:
         self.site = site.rstrip("/")
         self.repo, self.version, self.S, self.poses, self.og = repo, version, strings, poses, og
         self.by_id = {p["id"]: p for p in poses}
-        # Library images, and the library share cards, live on the image host when there is one (--media): a Pages
-        # deployment holds 20,000 files and the site alone is near that. Absolute, with a trailing slash; None = here.
+        # Every picture (pose formats and library images) lives on the image host when there is one (--media, an R2
+        # bucket): it keeps the Pages deployment to pages and scripts, a few thousand files that upload in seconds.
+        # Absolute, with a trailing slash; None = beside the pages.
         self.media = media
 
-    def lib_abs(self, path):
-        """Absolute URL of a library image or library card: on the image host when there is one."""
+    def media_abs(self, path):
+        """Absolute URL of an image: on the image host when there is one."""
         return (self.media or self.site + "/") + path
 
-    def lib_card(self, loc, key, fallback):
-        """(url, w, h) of a library card (an item id, or lib-<lib>); without cards, the given w900 image."""
+    def img_base(self, rel):
+        """Prefix for an image path on a page `rel` below the root: the image host, or the relative root."""
+        return self.media or rel
+
+    def lib_card(self, loc, lib, fallback):
+        """(url, w, h) of a library's card, shared by the library page and all its item pages; without cards, the
+        given w900 image."""
         if self.og:
-            return self.lib_abs(f"og/{loc}/{key}.png"), 1200, 630
-        return self.lib_abs(fallback), 900, 1200
+            return self.abs(f"og/{loc}/lib-{lib}.jpg"), 1200, 630
+        return self.media_abs(fallback), 900, 1200
 
     def abs(self, path):
         return f"{self.site}/{path}"
@@ -100,12 +106,14 @@ class Site:
         return "../" * page.count("/")
 
     def og_image(self, loc, key):
-        """(url, w, h) for a card id like 'home' or 'P001'; falls back to the front line art when cards were skipped."""
+        """(url, w, h) for 'home', 'poses' or a pose id. One card per page kind and language, not per pose: the page's
+        own title and description name the pose, and 3,000 per-item cards cost more to build and host than they earned.
+        Falls back to the pose's (or the first pose's) front line art when cards were skipped."""
         if self.og:
-            return self.abs(f"og/{loc}/{key}.png"), 1200, 630
+            return self.abs(f"og/{loc}/{'home' if key == 'home' else 'poses'}.jpg"), 1200, 630
         p = self.by_id.get(key) or self.poses[0]
         f = next(f for f in p["line"] if f)
-        return self.abs(f"images/line/w900/{f}"), 900, 1200
+        return self.media_abs(f"images/line/w900/{f}"), 900, 1200
 
     # ---- <head>
     def head(self, loc, key, title, desc, image, alt, ld, page_type="website", feed=None, robots=None):
@@ -245,8 +253,8 @@ class Site:
         title = fill(T["poseTitle"], name=name, cat=cat, id=p["id"])
         desc = fill(T["poseDesc"], name=name, cat=cat, n=n, views=list_join(loc, have))
         alt = fill(T["poseOgAlt"], id=p["id"], name=name, views=list_join(loc, have))
-        img = lambda tier, f: f"{rel}images/line/{tier}/{f}"
-        absimg = lambda f: self.abs(f"images/line/w900/{f}")
+        img = lambda tier, f: f"{self.img_base(rel)}images/line/{tier}/{f}"
+        absimg = lambda f: self.media_abs(f"images/line/w900/{f}")
         first = next(f for f in p["line"] if f)
         ld = {"@context": "https://schema.org", "@graph": [
             {"@type": "ImageGallery", "@id": self.abs(page), "url": self.abs(page), "name": title, "description": desc,
@@ -279,7 +287,7 @@ class Site:
                 figs.append(f'<figure class="pp-view"><div class="pp-tile missing">{GAP_ICON}<b>{esc(v)} · {esc(T["notYet"])}</b></div>'
                             f'<figcaption><span>{esc(v)}</span></figcaption></figure>')
         # Line art next to the photo for every angle that has both; the gallery lightbox has the same pairing.
-        pimg = lambda tier, f: f"{rel}images/photo/{tier}/{f}"
+        pimg = lambda tier, f: f"{self.img_base(rel)}images/photo/{tier}/{f}"
         pairs = []
         for k, (lf, pf) in enumerate(zip(p["line"], p.get("photo") or [None] * 5)):
             if not (lf and pf):
@@ -442,9 +450,8 @@ class Site:
         title = fill(T["itemTitle"], name=name, lib=L["name"], id=c["id"])
         desc = fill(T["itemDesc"], name=name, lib=L["name"], cat=cat, n=n, views=views)
         alt = fill(T["itemOgAlt"], id=c["id"], name=name, views=views)
-        base = self.media or rel
-        img = lambda tier, f: f"{base}images/{D['dir']}/{tier}/{f}"
-        absimg = lambda f: self.lib_abs(f"images/{D['dir']}/w900/{f}")
+        img = lambda tier, f: f"{self.img_base(rel)}images/{D['dir']}/{tier}/{f}"
+        absimg = lambda f: self.media_abs(f"images/{D['dir']}/w900/{f}")
         main = c["v"][c["m"]]
         ld = {"@context": "https://schema.org", "@graph": [
             {"@type": "ImageGallery", "@id": self.abs(page), "url": self.abs(page), "name": title, "description": desc,
@@ -459,7 +466,7 @@ class Site:
                 {"@type": "ListItem", "position": 1, "name": "Shisei", "item": self.abs(PREFIX[loc])},
                 {"@type": "ListItem", "position": 2, "name": L["name"], "item": self.abs(PREFIX[loc] + lib + "/")},
                 {"@type": "ListItem", "position": 3, "name": f"{c['id']} {name}", "item": self.abs(page)}]}]}
-        head = self.head(loc, key, title, desc, self.lib_card(loc, c["id"], f"images/{D['dir']}/w900/{main}"), alt, ld,
+        head = self.head(loc, key, title, desc, self.lib_card(loc, lib, f"images/{D['dir']}/w900/{main}"), alt, ld,
                          page_type="article")
         others = "".join(f'<dt>{l.upper()}</dt><dd lang="{HTML_LANG[l]}">{esc(c["n"][l])}</dd>' for l in LOCS if l != loc)
         lib_home = f"{home}{lib}/"

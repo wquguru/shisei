@@ -107,6 +107,24 @@
   }
   window.ShiseiAlbum = { on: ALBUM, canShare: CAN_SHARE, prefetch: prefetch, save: save };
 
+  /* Desktop downloads from the image host: browsers ignore <a download> across origins and open the picture instead,
+     so a plain click fetches it (the host allows any origin) and saves the blob under the download name. Only image
+     host links: Release zips on GitHub stay ordinary links. Handlers that already took the click (phones) win. */
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[download][href]');
+    const host = window.SHISEI_NAV && window.SHISEI_NAV.media;
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (!host || !/^https?:/.test(host) || !a.href.startsWith(host)) return;
+    e.preventDefault();
+    const name = a.getAttribute('download') || a.href.split('/').pop();
+    fetch(a.href).then((r) => (r.ok ? r.blob() : Promise.reject(r.status))).then((b) => {
+      const u = URL.createObjectURL(b), t = document.createElement('a');
+      t.href = u; t.download = name;
+      document.body.appendChild(t); t.click(); t.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 10000);
+    }).catch(() => { window.open(a.href, '_blank', 'noopener'); });
+  });
+
   document.addEventListener('click', (e) => {
     const s = e.target.closest('[data-share]');
     if (s) {

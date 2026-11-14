@@ -18,7 +18,7 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const home = ROOT + PREFIX[loc];
   const libPage = (lib) => home + lib + '/';
-  const poseImg = (tier, f) => ROOT + 'images/line/' + tier + '/' + f;
+  const poseImg = (tier, f) => MEDIA + 'images/line/' + tier + '/' + f;
   const libImg = (lib, tier, f) => MEDIA + 'images/' + LIBS.get(lib).dir + '/' + tier + '/' + f;
   const ICON_X = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   const ICON_DL = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>';

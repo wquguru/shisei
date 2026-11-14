@@ -87,7 +87,9 @@
   const t = () => I18N[S.lang];
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nameOf = (p) => p['name_' + t().suffix];
-  const src = (kind, tier, file) => BASE + 'images/' + kind + '/' + tier + '/' + file;
+  // Pictures come from the image host when the site has one (window.SHISEI_NAV.media, tools/build_site.py --media).
+  const IMG = window.SHISEI_NAV ? window.SHISEI_NAV.media : BASE;
+  const src = (kind, tier, file) => IMG + 'images/' + kind + '/' + tier + '/' + file;
   const srcset = (kind, file) => src(kind, 'w300', file) + ' 300w, ' + src(kind, 'w600', file) + ' 600w, ' + src(kind, 'w900', file) + ' 900w';
   const files = (p, photo) => (photo ? p.photo : p.line);
   const catLabel = (p) => (p.series === 'std' ? t().cats[p.ci] : p['class_' + t().suffix]);

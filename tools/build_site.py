@@ -2,8 +2,8 @@
 """Build the static site into site/ from web/, data/catalog.json and web/changelog.yaml.
 
 Writes, per language (zh unprefixed, ja/ en/ ko/): the gallery home, one page per pose, each library page and one
-page per general-rated library item (<lib>/<ID>/), the changelog and its Atom feed; plus share cards (og/; the library
-ones on the image host with --media), sitemap.xml, robots.txt, 404.html, manifest and icons. Fails on a bad changelog entry,
+page per general-rated library item (<lib>/<ID>/), the changelog and its Atom feed; plus share cards (og/: one per
+page kind and language), sitemap.xml, robots.txt, 404.html, manifest and icons. Fails on a bad changelog entry,
 a page without its share tags, or a relative link that points nowhere.
 
 Usage: python3 tools/build_site.py [--site URL] [--repo URL] [--link-images] [--no-og] [--out site]
@@ -13,6 +13,8 @@ Usage: python3 tools/build_site.py [--site URL] [--repo URL] [--link-images] [--
 --no-og         skip rendering share cards (no Chrome needed); og:image falls back to the pose's front line art
 --public        the public deploy: the series in PUBLIC_SERIES, line art and photo renders that passed QC; only the files
                 the catalog lists are copied (DECISIONS D-03, D-06)
+--media URL     with --public: every picture goes to --media-out (default site-media/) for the image host at URL
+                (R2, uploaded by tools/sync_media.py) and the pages point there
 """
 import argparse, datetime, hashlib, json, os, pathlib, re, shutil, subprocess, sys
 from html.parser import HTMLParser
@@ -329,7 +331,7 @@ def check_site(out, site, media=None):
                 bad.append(f"{where}: no {need}")
         if not (r.links.get("canonical") or "").startswith(site):
             bad.append(f"{where}: canonical missing or not on {site}")
-        # Library pages' cards live on the image host (--media) beside the library images.
+        # Cards are on the site; without cards (--no-og) og:image is a line-art image on the image host.
         hosts = (site,) + ((media,) if media else ())
         if (r.meta.get("og:image") or "") and not r.meta["og:image"].startswith(hosts):
             bad.append(f"{where}: og:image is not absolute on {' or '.join(hosts)}")
@@ -362,15 +364,6 @@ HEADERS = """/assets/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=86400
 """
 STAMPED = ("app.css", "app.js", "common.js", "i18n.js", "tray.js", "library.js", "demo.js")
-# The image host (a second Pages project) answers the tray's fetch() for the phone share sheet, so it allows any origin.
-MEDIA_HEADERS = """/images/*
-  Access-Control-Allow-Origin: *
-  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
-/og/*
-  Cache-Control: public, max-age=86400, stale-while-revalidate=86400
-"""
-
-
 def stamp_assets(out, ver):
     """Copy each asset to assets/<stem>.<content hash><ext> and point every page's name?v=<release> reference at it."""
     (out / "assets").mkdir(exist_ok=True)
@@ -395,7 +388,7 @@ def main() -> None:
     ap.add_argument("--link-images", action="store_true")
     ap.add_argument("--no-og", action="store_true")
     ap.add_argument("--public", action="store_true")
-    ap.add_argument("--media", default="", help="absolute URL of the image host for the libraries (DESIGN.md)")
+    ap.add_argument("--media", default="", help="absolute URL of the image host (R2) for every picture (DESIGN.md)")
     ap.add_argument("--media-out", default="site-media")
     ap.add_argument("--plugin-changelog", default=os.environ.get("SHISEI_PLUGIN_CHANGELOG", str(ROOT.parent / "dsh-shisei/site/changelog.yaml")),
                     help="dsh-shisei's reader-facing changelog, merged into /changelog/")
@@ -449,20 +442,25 @@ def main() -> None:
     if chrome:
         jobs = []
         picks_src = [p for p in poses if p["orig_id"]][:3] + [p for p in poses if not p["orig_id"]][:3]
+        # The poses card: the first pose of each of five categories the home card does not already show.
+        used, poses_picks = {p["id"] for p in picks_src}, []
+        for ci in range(len(CAT_KEYS)):
+            p = next((p for p in poses if p["ci"] == ci and p["id"] not in used and p["line"][0]), None)
+            if p and len(poses_picks) < 5:
+                poses_picks.append((TINT[ci], p["line"][0]))
         for loc in LOCS:
             T = S[loc]
             picks = [(TINT[p["ci"]], p["line"][1] or next(f for f in p["line"] if f)) for p in picks_src]
-            jobs.append((og_cards.home_card(loc, T, picks), out / f"og/{loc}/home.png", 1200, 630))
-            for p in poses:
-                card = dict(p, name=p["name_" + NAME_KEY[loc]])
-                jobs.append((og_cards.pose_card(loc, card, T, TINT[p["ci"]], p["class_" + NAME_KEY[loc]], p["line"]),
-                             out / f"og/{loc}/{p['id']}.png", 1200, 630))
+            jobs.append((og_cards.home_card(loc, T, picks), out / f"og/{loc}/home.jpg", 1200, 630))
+            jobs.append((og_cards.poses_card(loc, T["navPoses"], T["ogLine"], T["ogSub"], poses_picks), out / f"og/{loc}/poses.jpg", 1200, 630))
         jobs.append((og_cards.icon_page(180), out / "apple-touch-icon.png", 180, 180))
         jobs.append((og_cards.icon_page(512), out / "icon-512.png", 512, 512))
         fresh = og_cards.render(jobs, chrome)
         print(f"share cards: {len(jobs)} ({fresh} rendered, {len(jobs) - fresh} cached)")
 
     # Library images and library share cards go to the image host when there is one (DESIGN.md, 素材库与搭配).
+    if args.media and not args.public:
+        sys.exit("--media lays out the public image host; add --public")
     media = args.media.rstrip("/") + "/" if args.media else None
     libs = {lib: library_data(lib) for lib in LIBS}
     feed_errs = [e for lib in PLUGIN_LIBS for e in check_plugin_feed(lib, libs[lib])]
@@ -507,7 +505,7 @@ def main() -> None:
                                  feed=f"{rel}{PREFIX[loc]}changelog/changelog.xml")
             else:
                 ptitle, pdesc = fill(T["posesTitle"], n=stats["sets"]), fill(T["posesDesc"], n=stats["sets"], views=f'{stats["views"]:,}')
-                head = site.head(loc, key, ptitle, pdesc, site.og_image(loc, "home"), T["ogAlt"], None,
+                head = site.head(loc, key, ptitle, pdesc, site.og_image(loc, "poses"), T["ogAlt"], None,
                                  feed=f"{rel}{PREFIX[loc]}changelog/changelog.xml")
             noscript = "<noscript><nav class=\"wrap section\"><ul>" + "".join(
                 f'<li><a href="{rel}{PREFIX[loc]}pose/{p["id"]}/">{p["id"]} {esc(p["name_" + NAME_KEY[loc]])}</a></li>'
@@ -533,7 +531,7 @@ def main() -> None:
             meta = dict(name=L["name"], n=n, unit=L["unit"], sub=L["sub"])
             first = general[lib][0]
             lhead = site.head(loc, key, fill(T["libTitle"], **meta), fill(T["libDesc"], **meta),
-                              site.lib_card(loc, f"lib-{lib}", f"images/{D['dir']}/w900/{first['v'][first['m']]}"),
+                              site.lib_card(loc, lib, f"images/{D['dir']}/w900/{first['v'][first['m']]}"),
                               fill(T["libTitle"], **meta), None)
             lnoscript = "<noscript><ul class=\"wrap\">" + "".join(
                 f'<li>{c["id"]} {esc(c["n"][loc])}</li>' for c in D["items"]) + "</ul></noscript>"
@@ -568,45 +566,34 @@ def main() -> None:
     for lib, D in libs.items():
         (out / f"{LIBS[lib]['data']}.json").write_text(json.dumps(D, ensure_ascii=False, indent=1) + "\n")
     (out / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1) + "\n")
+    # Pictures: every pose format and every library on the image host when there is one (--media: an R2 bucket that
+    # tools/sync_media.py uploads to), else beside the pages. A Pages deployment hashes and checks every file on each
+    # deploy and holds at most 20,000; with the pictures out, site/ is pages, scripts and a few dozen share cards.
+    # Costumes and props ship their grey tiers only; the transparent versions stay in the download packs.
     if args.link_images:
         (out / "images").symlink_to(ROOT / "images", target_is_directory=True)
-    elif args.public:
-        for kind, key in (("line", "views"), ("photo", "photos"), ("clay", "maps"), ("depth", "maps"), ("normal", "maps")):
-            files = {f for p in catalog for f in (p.get(key) or {}).values() if f}
-            for tier in ("w300", "w600", "w900"):
-                (out / "images" / kind / tier).mkdir(parents=True)
-                for f in sorted(files):
-                    shutil.copy2(ROOT / "images" / kind / tier / f, out / "images" / kind / tier / f)
-    else:
+    elif not args.public:
         shutil.copytree(ROOT / "images", out / "images", ignore=shutil.ignore_patterns("full"))
-    # Library images: on the media host when there is one (a Pages deployment holds 20,000 files, and the libraries
-    # would take the site past that), else beside the pages. Costumes and props ship their grey tiers only; the
-    # transparent versions stay in the download packs.
-    if args.public:
-        mout = ROOT / args.media_out if args.media else out
-        if args.media:
+    else:
+        mout = ROOT / args.media_out if media else out
+        if media:
             shutil.rmtree(mout, ignore_errors=True)
             mout.mkdir()
-            (mout / "_headers").write_text(MEDIA_HEADERS)
-            (mout / "index.html").write_text(f'<!doctype html><meta charset="utf-8"><title>Shisei media</title><a href="{site_url}/">Shisei</a>\n')
-        for lib, D in libs.items():
+        sets = [(kind, {f for p in catalog for f in (p.get(key) or {}).values() if f})
+                for kind, key in (("line", "views"), ("photo", "photos"), ("clay", "maps"), ("depth", "maps"), ("normal", "maps"))]
+        sets += [(D["dir"], {f for i in D["items"] for f in i["v"] if f}) for D in libs.values()]
+        for d, files in sets:
             for tier in ("w300", "w600", "w900"):
-                d = mout / "images" / D["dir"] / tier
-                d.mkdir(parents=True, exist_ok=True)
-                for f in sorted({f for i in D["items"] for f in i["v"] if f}):
-                    shutil.copy2(ROOT / "images" / D["dir"] / tier / f, d / f)
-    # Every page gets the menu and tray data, and where library images live, before its scripts run.
-    # Library share cards, after the image host is laid out (it is rebuilt from scratch above): one per general item
-    # and language, and one per library page. They sit beside the library images so site/ stays under the file cap.
+                (mout / "images" / d / tier).mkdir(parents=True, exist_ok=True)
+                for f in sorted(files):
+                    shutil.copy2(ROOT / "images" / d / tier / f, mout / "images" / d / tier / f)
+    # Library share cards: one per library and language, used by the library page and all its item pages.
     if chrome:
-        croot = (ROOT / args.media_out) if media else out
         jobs = []
         for loc in LOCS:
             T = S[loc]
             for lib, D in libs.items():
                 L = T["libs"][lib]
-                cats = {k["key"]: k["name"][loc] for k in D["cats"]}
-                vn = [T["libViews"][v] for v in D["views"]]
                 # One main-view image from each of the first categories, so the card shows the library's range.
                 picks, seen = [], set()
                 for c in general[lib]:
@@ -619,15 +606,10 @@ def main() -> None:
                         picks.append(c["v"][c["m"]])
                 n = len(D["items"])
                 jobs.append((og_cards.lib_card(loc, L["name"], fill(T["libOgLine"], n=n, unit=L["unit"]), L["sub"], picks[:5],
-                                               D["kind"], D["dir"]), croot / f"og/{loc}/lib-{lib}.png", 1200, 630))
-                for c in general[lib]:
-                    have = [vn[k] for k, f in enumerate(c["v"]) if f]
-                    meta = " · ".join(x for x in (c["id"], cats.get(c["cat"], ""), c["sub"][loc] if c.get("sub") else "") if x)
-                    item = {"id": c["id"], "name": c["n"][loc], "files": c["v"], "main": c["v"][c["m"]]}
-                    jobs.append((og_cards.item_card(loc, item, L["name"], meta, [fill(T["viewsN"], n=len(have))] + have,
-                                                    D["kind"], D["dir"]), croot / f"og/{loc}/{c['id']}.png", 1200, 630))
+                                               D["kind"], D["dir"]), out / f"og/{loc}/lib-{lib}.jpg", 1200, 630))
         fresh = og_cards.render(jobs, chrome)
-        print(f"library share cards: {len(jobs)} ({fresh} rendered, {len(jobs) - fresh} cached) in {croot.relative_to(ROOT)}/og")
+        print(f"library share cards: {len(jobs)} ({fresh} rendered, {len(jobs) - fresh} cached)")
+    # Every page gets the menu and tray data, and where the images live, before its scripts run.
     for f in out.rglob("*.html"):
         doc = f.read_text()
         m = re.search(r'<script src="([./]*)i18n\.js', doc)
@@ -658,7 +640,7 @@ def main() -> None:
                            [(f"{lib}/{c['id']}/", lib_day[lib], []) for lib in LIBS for c in general[lib]]):
         alts = "".join(f'<xhtml:link rel="alternate" hreflang="{HTML_LANG[l]}" href="{esc(site.abs(PREFIX[l] + key))}"/>'
                        for l in LOCS) + f'<xhtml:link rel="alternate" hreflang="x-default" href="{esc(site.abs(key))}"/>'
-        im = "".join(f"<image:image><image:loc>{esc(site.abs('images/line/w900/' + f))}</image:loc></image:image>" for f in imgs)
+        im = "".join(f"<image:image><image:loc>{esc(site.media_abs('images/line/w900/' + f))}</image:loc></image:image>" for f in imgs)
         rows += [f"  <url><loc>{esc(site.abs(PREFIX[l] + key))}</loc><lastmod>{day}</lastmod>{alts}{im}</url>" for l in LOCS]
     (out / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
