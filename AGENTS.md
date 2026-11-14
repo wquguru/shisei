@@ -80,10 +80,12 @@ web/                 gallery source: index.html template, app.js, app.css, i18n.
                      Latin subsets of Inter Tight and JetBrains Mono with their OFL files; CJK uses system fonts)
 site/                build output of tools/build_site.py (git-ignored; deploy this): home, poses/ (the pose grid), pose pages, library pages,
                      library item pages (<lib>/<ID>/, general only) and changelog
-                     per language (zh at the root, ja/ en/ ko/), og/ share cards, sitemap, robots, 404, manifest,
+                     per language (zh at the root, ja/ en/ ko/), og/ share cards (one per page kind), sitemap, robots, 404, manifest,
                      _headers (Cloudflare cache rules)
+site-media/          with --media: every picture, for the R2 image host shisei-media.indaloop.app (git-ignored;
+                     tools/sync_media.py uploads it)
 build/og-cache/      share-card render cache (git-ignored)
-tools/               build_images.py, build_site.py (+ site_pages.py, og_cards.py), verify.py, pack_release.py,
+tools/               build_images.py, build_site.py (+ site_pages.py, og_cards.py), sync_media.py, verify.py, pack_release.py,
                      import_series.py, import_redraws.py, import_fills.py, import_descs.py, review_sheets.py, line_dups.py, qc_merge.py, rating_check.py,
                      export_csv.py, costume_cards.py, costume_brief.py (docs/costume/PLAN.md),
                      series_kit.py + series_cards.py + series_brief.py, series_intake.py + series_sheets.py +
@@ -122,8 +124,9 @@ python3 -I tools/import_fills.py ~/Downloads/muse-fill-r1-batchNN ~/Downloads/po
 python3 -I tools/import_descs.py ~/Downloads/pose-prompts-export   # desc_en from the generator's own prompts
 python3 tools/qc_merge.py data/qc-input               # apply review results (docs/qc/README.md)
 python3 tools/build_site.py --link-images && python3 -m http.server 8000 -d site   # preview the gallery
-python3 -I tools/build_site.py --public --site https://shisei.indaloop.app --media https://shisei-media.pages.dev/
-  # deploy build (D-05): site/ to Pages project shisei, site-media/ (library images) to shisei-media; --no-og skips cards
+python3 -I tools/build_site.py --public --site https://shisei.indaloop.app --media https://shisei-media.indaloop.app/
+  # deploy build (D-05): site/ to Pages project shisei; --no-og skips cards
+python3 -I tools/sync_media.py [--dry-run]            # site-media/ (every picture) to the R2 bucket shisei-media
 python3 -I tools/pack_release.py 0.2.0 std=… upper=… sexy=… duo=… digi=…   # dist/*.zip + sha256, data/packs.json
 ```
 

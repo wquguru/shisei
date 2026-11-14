@@ -86,7 +86,9 @@ v0.4.1, 갤러리 다운로드 패널과 같은 파일입니다. 원본을 빼�
 ```bash
 python3 tools/build_site.py --link-images      # site/ 생성 (이미지는 심볼릭 링크로 빠르게 미리보기)
 python3 -m http.server 8000 -d site            # http://localhost:8000
-python3 -I tools/build_site.py --public --site https://shisei.indaloop.app   # 이미지와 공유 카드를 포함한 배포용 빌드
+python3 -I tools/build_site.py --public --site https://shisei.indaloop.app --media https://shisei-media.indaloop.app/
+  # 배포용 빌드: 페이지와 공유 카드는 site/, 이미지는 site-media/
+python3 -I tools/sync_media.py                 # site-media/를 이미지 호스트(R2)에 업로드
 ```
 
 딥 링크로 라이트박스를 바로 열 수 있습니다: `#P001-diag`, `#P001-diag-photo`, `#P001-diag-compare`. 필터 조건은 쿼리 문자열에 들어갑니다 (`?lang=ko&series=std&cat=5&angle=1&src=photo`).

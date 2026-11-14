@@ -86,7 +86,9 @@ v0.4.1，和画廊下载面板里的是同一批文件。除原图包外，每�
 ```bash
 python3 tools/build_site.py --link-images      # 生成 site/（图片用符号链接，预览快）
 python3 -m http.server 8000 -d site            # http://localhost:8000
-python3 -I tools/build_site.py --public --site https://shisei.indaloop.app   # 部署用构建，含图片和分享卡
+python3 -I tools/build_site.py --public --site https://shisei.indaloop.app --media https://shisei-media.indaloop.app/
+  # 部署用构建：页面和分享卡在 site/，图片在 site-media/
+python3 -I tools/sync_media.py                 # 把 site-media/ 传到图片站（R2）
 ```
 
 深链接直接打开大图：`#P001-diag`、`#P001-diag-photo`、`#P001-diag-compare`；筛选条件在查询串里（`?lang=zh&series=std&cat=5&angle=1&src=photo`）。

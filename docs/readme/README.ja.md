@@ -86,7 +86,9 @@ v0.4.1。ギャラリーのダウンロードパネルと同じファイルで�
 ```bash
 python3 tools/build_site.py --link-images      # site/ を生成（画像はシンボリックリンクで高速プレビュー）
 python3 -m http.server 8000 -d site            # http://localhost:8000
-python3 -I tools/build_site.py --public --site https://shisei.indaloop.app   # 画像とシェアカード込みのデプロイ用ビルド
+python3 -I tools/build_site.py --public --site https://shisei.indaloop.app --media https://shisei-media.indaloop.app/
+  # デプロイ用ビルド：ページとシェアカードは site/、画像は site-media/
+python3 -I tools/sync_media.py                 # site-media/ を画像ホスト（R2）へアップロード
 ```
 
 ディープリンクでライトボックスを直接開けます：`#P001-diag`、`#P001-diag-photo`、`#P001-diag-compare`。絞り込み条件はクエリ文字列に入ります（`?lang=ja&series=std&cat=5&angle=1&src=photo`）。

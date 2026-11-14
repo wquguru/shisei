@@ -104,7 +104,9 @@ pose, four UI languages and a dark theme. The spec is in [docs/DESIGN.md](docs/D
 ```bash
 python3 tools/build_site.py --link-images      # writes site/ (images symlinked for a fast preview)
 python3 -m http.server 8000 -d site            # http://localhost:8000
-python3 -I tools/build_site.py --public --site https://shisei.indaloop.app   # deploy build with images and share cards
+python3 -I tools/build_site.py --public --site https://shisei.indaloop.app --media https://shisei-media.indaloop.app/
+  # deploy build: pages and share cards in site/, pictures in site-media/
+python3 -I tools/sync_media.py                 # upload site-media/ to the image host (R2)
 ```
 
 Deep links open the lightbox directly: `#P001-diag`, `#P001-diag-photo`, `#P001-diag-compare`; filters live in the

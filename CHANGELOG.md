@@ -7,6 +7,14 @@ the catalog schema.
 
 ## [Unreleased]
 
+### Changed
+- Every picture (pose line art, photos, maps and the six libraries) moves to an R2 image host at
+  `shisei-media.indaloop.app` (`build_site.py --media`, uploaded by the new `tools/sync_media.py`); the Pages site keeps
+  pages, scripts and share cards, about 3,400 files instead of 16,000. Desktop downloads from the image host fetch the
+  file first, since browsers ignore `download` across origins.
+- Share cards: one JPEG per page kind and language (home, poses, each library; 32 in all) instead of one PNG per pose
+  and per library item (3,260 files, 646 MB). Pose and item pages still name themselves in their title and description.
+
 ### Added
 - The home hero title carries two tiny looping clips (a sunset after line one, a vertical dancer before line two)
   and a scrubber under "AI video studio", sized in em so they follow every breakpoint and language; still under
